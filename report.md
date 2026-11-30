@@ -1,0 +1,263 @@
+# Did the Model Change, or Did the Users?
+
+**Label-free monitoring of a deployed language model**
+
+DS635 – Machine Learning System Engineering · Project Report · Autumn 2026–27
+Dhirubhai Ambani University, Gandhinagar · Under the supervision of Prof. Ankush Chander
+
+Dhruv Parmar · Pronnati Tapaswi · Mahak Khurdia · Aditya Jana
+
+---
+
+## Summary
+
+Many applications are built on a language model that someone else runs behind an API. The provider can update it, replace it with a cheaper model or change how it is served, and nothing crashes, so nobody notices. We ask whether such a change can be detected **from the answers alone**, without labels, at a false-alarm rate fixed in advance.
+
+The difficulty is that the users change too. When the mix of questions shifts, a monitor that compares traffic with a fixed healthy sample raised an alarm in **98–100%** of streams although the model did not change. We show that **asking the old model the same questions** removes this confusion, and we introduce a **served-answer test** that needs only the one answer each user received.
+
+| Result | Value |
+|---|---|
+| Real changes caught (4 local faults, 2 vendor updates, real traffic) | **94–100%** of streams |
+| False alarms in healthy windows | **0 in 87,716** (budget 0.1%) |
+| Alarms on harmless topic shifts | **0%** |
+| Blind test on 5 unseen changes | 4 caught (98–100%), 1 missed, explained |
+| Reproduce the main result | `scripts/reproduce_main.sh`, about 2 minutes |
+
+---
+
+## 1. The problem
+
+### A model can change without crashing
+
+On **17 October 2026** DeepSeek replaced its model *V4 Flash* with *V4.1 Flash* behind **the same API name**, without notice. An application calling that API would have started giving different answers overnight, with every dashboard still green.
+
+The usual remedy, a labelled benchmark run on a schedule, is slow and measures a fixed test set rather than the traffic that matters. Production traffic has no labels, so the change has to be noticed from the answers alone.
+
+### Why it is hard: the users change too
+
+The obvious monitor records what healthy answers looked like (length, wording, meaning) and alarms when today's answers look different.
+
+> **Example.** On Monday, students ask maths homework and the answers are short ("408"). On Friday, people ask "explain black holes like I'm five" and the answers are long paragraphs. The model did not change, but the answers look completely different, so the simple monitor reports a change of model. It is wrong.
+
+The real task is to tell a **change of model** apart from a **change of users**.
+
+### Our approach: ask the old model the same questions
+
+Keep the old, healthy model reachable and ask it the questions users actually asked. Because answers are always compared *to the same question*, a change of topic moves both sides alike and nothing moves; a change of model makes the served answers stop matching the old model's.
+
+> **Example.** A user asks "What is the capital of Australia?" and receives "The capital is Canberra." Asked four times, the old model answers "The capital is Canberra." three times and "Canberra is the capital." once. The answers match, so this question looks healthy. Had the user received "Sydney, the largest city, …", it would stand out.
+
+**The old model must be pinned.** The monitor re-asks a fixed version (a dated snapshot, a pinned host, or a saved open-weight checkpoint), never the general name the application calls. Otherwise a silent swap would change both sides and the test could not see it.
+
+**Does this make too many API calls?** No:
+
+- Production is never asked for extra answers; we reuse the one the user already received.
+- Only a sample of questions needs re-asking. A window needs 200 questions, so checking 10% of traffic only makes each window fill more slowly.
+- One call to the old model per question is enough to catch large changes (Finding 4).
+- An open-weight old model can be run locally at no API cost.
+
+### The served-answer test
+
+For each question, with the user's answer and four answers from the old model:
+
+```
+score = (old answers, alike to each other) − (user's answer, alike to them)
+```
+
+"Alike" is the share of characters that match over the first 1,000, the measure used by Model Equality Testing (Gao et al., 2025). The score is averaged over a window of 200 questions, and an alarm is raised if the average passes a threshold set in advance.
+
+> **Example (illustrative numbers).** Healthy day: 0.80 − 0.79 = 0.01, about zero, so quiet. After a silent model swap: 0.80 − 0.55 = 0.25, so alarm.
+
+**Why topic shifts cannot set it off.** If nothing changed, the user's answer is simply one more answer from the old model. We proved that the score then averages exactly zero **for every question**, so no mix of topics can raise the window average.
+
+---
+
+## 2. Experimental setup
+
+### Baselines
+
+- **Pooled monitor:** five label-free statistics (answer length, agreement among sampled answers, lexical diversity, label entropy, embedding shift) against a fixed healthy reference.
+- **Per-family monitor:** the same statistics within each task type; needs a task label for every question.
+- **Paired monitor:** re-asks the old model, comparing four production answers with four reference answers.
+- **Model Equality Testing (MET):** the closest prior test; needs four production answers per question.
+- **Embedding MMD** and **LLM judges** (14B and 72B).
+
+### What we varied
+
+| Kind | Conditions |
+|---|---|
+| Changes to catch | 4 local faults (two smaller siblings, an older generation, a prompt edit); 2 real vendor updates (DeepSeek: accuracy up; Qwen: accuracy down); serving changes (8-bit weights, temperature 1.0, 1.3, 1.6); 5 blind changes |
+| Changes to ignore | Topic shifts on benchmark and real chatbot traffic; a rerun of the healthy model; the same model at 4-bit on another host |
+| Re-asking budget | From 4 old-model calls per question down to 0.5 |
+| Fault dose | The faulty model answers 5%, 10% or 25% of traffic |
+
+### What we held fixed
+
+- **The questions:** identical before and after a change, so any alarm concerns the model, not the users.
+- The healthy model (Gemma 4 26B, 4-bit), prompts, random seeds and server version.
+- Windows of 200 questions and a 0.1% false-alarm budget. Thresholds were frozen and fingerprinted before any fault answer existed.
+
+### How we measured
+
+- **200 replayed streams** per condition, each 40 windows, with the change starting at window 10 or later.
+- **Detection:** share of streams that alarm after the change, with 95% Wilson intervals.
+- **False alarms:** alarms per healthy window before the change, against the 0.1% budget.
+- **Five full replays** of every study; exact McNemar tests to compare two monitors on the same streams.
+- **Pre-registration:** every study was committed before its data existed; every later change is a dated amendment.
+
+### Checking the automatic accuracy checker by hand
+
+The monitors never see labels; accuracy only describes what each change did. To check the automatic scoring, the four authors hand-labelled **160 answers** without seeing the checker's verdict.
+
+| Measure | Result |
+|---|---|
+| Agreement with the person | **96.2%** (152/158), κ = 0.90 |
+| Wrong answers passed by the checker | **0** |
+| Correct answers failed (too strict) | 6 |
+| Agreement between two people | 39 of 39 |
+| Healthy-minus-fault accuracy gap | checker +8.9, people +8.9 points |
+
+---
+
+## 3. Key findings
+
+| Monitor (production answers) | Local faults: detect / shift / false | DeepSeek: detect / shift / false | Real traffic: detect / shift / false |
+|---|---|---|---|
+| Pooled (4) | 96–100 / 100 / 0.108 | 93.0 / 100 / 0.125 | 90.0 / 80.0 / 0.198 |
+| Per-family (4) | 97–100 / 23.0 / 0.053 | 94.5 / 31.0 / 0.154 | needs labels |
+| Paired (4) | 100 / 0.5 / 0.102 | 98.5 / 0.5 / 0.052 | 100 / 0.0 / 0.000 |
+| **Served answer (1)** | **99–100 / 0.0 / 0.000** | **95.0 / 0.0 / 0.000** | **94.0 / 0.0 / 0.000** |
+| MET (4) | 100 / 1.0 / 0.054 | 100 / 0.0 / 0.000 | 100 / 0.5 / 0.021 |
+
+*Detect and shift: % of 200 streams alarmed. False: % of healthy windows (budget 0.1%).*
+
+### Finding 1: re-asking is not fooled by topic shifts
+
+The pooled monitor alarmed on every harmless topic shift on benchmark traffic, and on 80% on real chatbot traffic (topics found by clustering, without labels). The re-asking monitors brought this to 0–0.5%. **Why:** fixed-reference statistics mostly measure *which kinds* of question a window holds; comparing answers to the same question cancels that out.
+
+### Finding 2: real updates are caught, with no false alarms
+
+| Change | Accuracy moved | Served test | MET (4 answers) |
+|---|---|---|---|
+| Four local faults | down 0.5 to 11 points | **99–100%** | 100% |
+| DeepSeek update | up by up to 21.3 points | **95.0%** | 100% |
+| … on real traffic | – | **94.0%** | 100% |
+| Qwen update | down by up to 26.7 points | **96.5%** | 99.0% |
+
+Both updates were caught within about one window, whichever way accuracy moved. **Calibration must span days:** calibrated on one healthy round, the paired monitor raised two to six times its false-alarm budget; calibrating on three rounds from different days fixed it.
+
+### Finding 3 (curve): the same model, served differently
+
+| % of streams caught | 8-bit | Temp 1.0 | Temp 1.3 | Temp 1.6 |
+|---|---|---|---|---|
+| Served test | **93.0** | **43.5** | 91.5 | 99.5 |
+| MET (4 answers) | 96.5 | 15.5 | 89.5 | 98.5 |
+| Per-family monitor | 1.0 | 50.5 | 90.5 | 99.0 |
+| Accuracy change | +2.3 | −0.1 | +0.1 | +0.4 |
+
+At 8-bit the answers keep the same length and mix, so the per-family monitor sees 1%; compared question by question they differ, and the served test catches 93%. **Where it breaks:** at temperature 1.0 the answers barely change. **None of these changes lowered accuracy:** the monitors report change, not harm.
+
+### Finding 4 (curve): how cheap can re-asking be?
+
+| Old-model calls per question | 4 | 2 | 1 | 0.5 |
+|---|---|---|---|---|
+| Local faults (weakest) | 99 | 97 | 95 | 73 |
+| Update on real traffic | 94 | 85 | 34 | 30.5 |
+| 8-bit (subtle) | 93 | 82 | 65 | 0 |
+
+With **one call per question**, large changes are still caught in 94–97.5% of streams. **Where it breaks:** subtle changes need the full budget. **Why:** fewer reference answers make the score noisier.
+
+> **In practice, for an application with 100,000 questions a day:** re-asking every question four times is 400,000 extra calls a day; checking 10% with one call each is 10,000 (10% more) and still catches large changes. All hosted experiments in this project cost $26.11.
+
+### Finding 5 (curve): a fault on part of the traffic
+
+| % of streams caught | 5% of traffic | 10% | 25% |
+|---|---|---|---|
+| CUSUM on the served score | 7 | **98** | 100 |
+| Page–Hinkley | 25 | 92.5 | 100 |
+| Per-window threshold | 1.5 | 47.5 | 100 |
+
+When one replica in ten serves a weaker model, a sequential test that adds up small signs over time catches 98%, with no false alarm. **Where it breaks:** at 5% of traffic. **Why it works:** the served score is centred on zero when healthy, so the running sum does not drift on its own.
+
+### Finding 6: a blind test
+
+We pre-registered five changes no re-asking monitor had seen and scored every monitor frozen.
+
+| Change | Served test |
+|---|---|
+| Swap to Qwen 2.5 14B | 100% |
+| Swap to Llama 3.1 8B | 99% |
+| Swap to Phi-4 14B | 100% |
+| New prompt edit | 98% |
+| Answers cut at 256 tokens | **0%** |
+
+No false alarm in 24,420 healthy windows. **The miss:** a cut answer is identical to the healthy one up to the cut, and the test reads only the first 1,000 characters. An answer-length check, which costs no extra calls, catches it.
+
+### From alarm to action
+
+Two of the changes we caught *improved* the model, so an alarm means "go and look". Grading 50–100 pairs of old and new answers after each alarm gave **no wrong verdict in 1,833 alarms**. A reference-free LLM judge, by contrast, barely noticed the older-generation model (3% at 14B, 57% at 72B) because its answers read well.
+
+---
+
+## 4. Reproducing the main result
+
+```bash
+scripts/reproduce_main.sh
+```
+
+About two minutes on a laptop, with no model calls. It verifies each study's frozen thresholds and data fingerprint, replays the served-answer test on all five studies from the committed answers, prints every detection rate with its interval and the 0 false alarms in 87,716 windows, and confirms the output is byte-identical to the reported results. The hand-label check reruns with `scripts/hand_labels.py score`. Every other study has its own script under `scripts/`, listed in the README.
+
+---
+
+## 5. Recommendations and limitations
+
+### Recommendations
+
+1. **Re-ask a pinned reference** for the live questions: a fixed version, never the general name.
+2. **Calibrate on at least three healthy days.**
+3. **Prefer the character comparison** to embedding or lexical statistics, which drift between rounds.
+4. **Keep an answer-length check** beside the served test.
+5. **Treat every alarm as "go and look"** and grade a few dozen answer pairs before acting.
+6. **Match the re-asking budget** to the size of change that matters, and sample traffic to keep calls low.
+
+### Limitations
+
+- Two real vendor updates; local models of 4.6–26B parameters on one machine.
+- Streams are replays of real answers, not a live deployment.
+- The re-asking monitors need a reference that stays available.
+- No answer-only monitor sees a fault that leaves answers looking the same.
+- The served test is weaker when a change makes answers *more* alike, and it reads only the first 1,000 characters.
+- Some designs followed an earlier failure; each was frozen before the data that judges it, and every revision is recorded.
+
+---
+
+## 6. Conclusion
+
+A deployed language model can change without anything crashing. A monitor that compares live answers with a fixed healthy reference notices, but cannot tell a changed model from changed users. Re-asking a pinned old model the live questions can, provided calibration spans several days, and the served-answer test does so with only the answer each user received: 94–100% of real changes caught, topic shifts ignored, and no false alarm in 87,716 healthy windows. An alarm reports change, not harm; a short graded check tells the two apart.
+
+---
+
+## Contributions
+
+- **Dhruv Parmar:** generation on both backends, calibration and freezing, the hosted studies, the re-asking monitors, orchestration.
+- **Mahak Khurdia:** windows, the agreement, entropy and embedding signals, detectors.
+- **Aditya Jana:** synthetic data, the length and lexical signals, the accuracy checker and grading.
+- **Pronnati Tapaswi:** questions and splits, replay, metrics and intervals.
+
+All four authors hand-labelled answers for the checker validation.
+
+## Use of AI assistance
+
+We used a generative AI coding and writing assistant during the project, for help with code, analyses and drafting text. The authors made every design and analysis decision, checked every reported number against the result files, and take full responsibility for the content.
+
+## References
+
+- Chen, L., Zaharia, M., and Zou, J. How is ChatGPT's behavior changing over time? arXiv:2307.09009, 2023.
+- Gao, I., Liang, P., and Guestrin, C. Model Equality Testing: Which model is this API serving? ICLR, 2025.
+- Gretton, A., et al. A kernel two-sample test. JMLR, 2012.
+- Hinkley, D. V. Inference about the change-point from cumulative sum tests. Biometrika, 1971.
+- Page, E. S. Continuous inspection schemes. Biometrika, 1954.
+- Pickands, J. Statistical inference using extreme order statistics. Annals of Statistics, 1975.
+- Wilson, E. B. Probable inference, the law of succession, and statistical inference. JASA, 1927.
+- Zhao, W., et al. WildChat: 1M ChatGPT interaction logs in the wild. ICLR, 2024.
+- Zheng, L., et al. Judging LLM-as-a-judge with MT-Bench and Chatbot Arena. NeurIPS, 2023.
