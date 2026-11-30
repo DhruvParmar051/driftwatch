@@ -8,6 +8,8 @@ that proves it works. Four faults are injected at known onsets; the monitor is
 calibrated on healthy data only, frozen, then scored on detection latency and
 false-alarm rate.
 
+**📄 Project report:** [report.md](report.md): problem, setup, findings, reproduction and limitations.
+
 ## The main result in one command
 
 ```bash
