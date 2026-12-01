@@ -193,7 +193,7 @@ The pooled monitor alarmed on every harmless topic shift on benchmark traffic, a
 
 | Change | Accuracy moved | Served test | MET (4 answers) |
 |---|---|---|---|
-| Four local faults | down 0.5 to 11 points | **99–100%** | 100% |
+| Four local faults | down 2.8 to 18 points | **99–100%** | 100% |
 | DeepSeek update | up by up to 21.3 points | **95.0%** | 100% |
 | … on real traffic | – | **94.0%** | 100% |
 | Qwen update | down by up to 26.7 points | **96.5%** | 99.0% |
@@ -201,7 +201,7 @@ The pooled monitor alarmed on every harmless topic shift on benchmark traffic, a
 
 *Accuracy moved: the change in the share of correct answers, per task type, measured afterwards against the datasets' known answers. Local faults shown at the weakest of the four (99%).*
 
-Both updates were caught within about one window, whichever way accuracy moved. MET catches 1–6 points more but needs four production answers per question.
+Both updates were caught within about one window, whichever way accuracy moved. MET catches 2.5–6 points more of the real updates but needs four production answers per question.
 
 > [!NOTE]
 > **Calibration must span days.** Calibrated on one healthy round, the paired monitor raised two to six times its false-alarm budget, because hosted models answer slightly differently from day to day. Calibrating on three rounds from different days fixed it.
@@ -227,7 +227,7 @@ With **one call per question**, large changes are still caught in 94–97.5% of 
 - **Why:** fewer reference answers make the score noisier, so only large differences stand out.
 
 > [!TIP]
-> **In practice, for an application with 100,000 questions a day:** re-asking every question four times is 400,000 extra calls a day; checking 10% with one call each is 10,000 (10% more) and still catches large changes. There are no extra calls to production. All hosted experiments in this project cost $26.11.
+> **In practice, for an application with 100,000 questions a day:** re-asking every question four times is 400,000 extra calls a day; checking 10% of questions at about one call each on average (four answers for a quarter of them) is 10,000 (10% more) and still catches large changes. There are no extra calls to production. All hosted experiments in this project cost $26.11.
 
 ### Finding 5: a fault on part of the traffic
 
