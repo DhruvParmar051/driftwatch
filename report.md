@@ -276,21 +276,35 @@ The hand-label check reruns with `scripts/hand_labels.py score`. Every other stu
 
 ### Recommendations
 
-1. **Re-ask a pinned reference** for the live questions: a fixed version, never the general name.
-2. **Calibrate on at least three healthy days.**
-3. **Prefer the character comparison** to embedding or lexical statistics, which drift between rounds.
-4. **Keep an answer-length check** beside the served test.
-5. **Treat every alarm as "go and look"** and grade a few dozen answer pairs before acting.
-6. **Match the re-asking budget** to the size of change that matters, and sample traffic to keep calls low.
+**Built and tested in this project**, each backed by a result above:
+
+1. **Re-ask a pinned reference** for the live questions: a fixed version, never the general name. Topic shifts then raise no alarm (Finding 1).
+2. **Calibrate on at least three healthy days** and keep the largest threshold. This fixed a monitor that raised two to six times its false-alarm budget (Finding 2).
+3. **Prefer the character comparison** to embedding statistics, which drift between days. The embedding version broke its budget once (0.234%); the character version never did.
+4. **Match the re-asking budget** to the size of change that matters. About one call per question still catches large changes; subtle ones need the full budget (Finding 4).
+5. **Treat every alarm as "go and look"** and grade 50–100 answer pairs before acting: no wrong verdict in 1,833 alarms.
+
+**Recommended but not yet built or tested:**
+
+- **An answer-length check beside the served test.** The blind test showed it would have caught answers cut short; it is not part of the served test as built.
+- **Monitoring only a share of traffic.** We tested fewer re-asks within each window, not sampling which user questions enter the windows. Sampling should only slow how fast a window fills, but we have not measured it.
+- **A live deployment**, in place of replays of saved answers.
 
 ### Limitations
 
-- Two real vendor updates; local models of 4.6–26B parameters on one machine.
-- Streams are replays of real answers, not a live deployment.
-- The re-asking monitors need a reference that stays available.
-- No answer-only monitor sees a fault that leaves answers looking the same.
-- The served test is weaker when a change makes answers *more* alike, and it reads only the first 1,000 characters.
-- Some designs followed an earlier failure; each was frozen before the data that judges it, and every revision is recorded.
+**What the served test cannot see**
+
+- A fault that leaves answers looking the same: a wrong intent label looks like a right one, and faults confined to intent labels or JSON were caught in at most 3.5% of streams.
+- Changes that make answers *more* alike than the reference's: the blind spot the proof predicts. A pre-registered fix with one extra answer on 10% of questions did not close it.
+- Anything beyond the first 1,000 characters of an answer (the 256-token cut in the blind test).
+- Anything at all once the pinned reference is no longer available to re-ask.
+
+**How far the evidence reaches**
+
+- Two real vendor updates from two vendors; local models of 4.6–26B parameters on one machine.
+- Streams are replays of real answers, not a live deployment; hosted model versions are the hosts' own labels.
+- Some designs followed an earlier failure; each was frozen before the data that judges it, every revision is recorded, and the blind test checks them on unseen changes.
+- Results move between replays of the same answers: by up to 10 points of detection on the hardest change, and up to 0.08 points of false alarms on the re-asking monitors.
 
 ---
 
