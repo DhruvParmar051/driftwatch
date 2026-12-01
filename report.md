@@ -143,7 +143,7 @@ We also compared an embedding MMD test and LLM judges at 14B and 72B parameters.
 
 - **The questions:** identical before and after a change, so any alarm concerns the model, not the users.
 - The healthy model (Gemma 4 26B, 4-bit), prompts, random seeds and server version.
-- Windows of 200 questions and a 0.1% false-alarm budget. Thresholds were frozen and fingerprinted before any fault answer existed.
+- Windows of 200 questions and a 0.1% false-alarm budget. Each threshold comes from 20,000 bootstrap windows of healthy answers. For the served-answer test it is simply the 99.9th percentile of those windows, the largest over three pairs of healthy days: **0.0087** locally, **0.0102** for DeepSeek, **0.0174** on real traffic and **0.0179** for Qwen. (The fixed-reference monitors split the budget over five statistics, so their thresholds are fitted with a generalised Pareto tail.) Thresholds were frozen and fingerprinted before any fault answer existed.
 
 ### How we measured
 
