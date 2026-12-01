@@ -10,6 +10,8 @@ false-alarm rate.
 
 **📄 Project report:** [report.md](report.md): problem, setup, findings, reproduction and limitations.
 
+**🎤 Presentation:** [presentation.md](presentation.md): the 19 slides, with charts and speaker notes.
+
 ## The main result in one command
 
 ```bash
